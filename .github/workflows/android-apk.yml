@@ -24,32 +24,42 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate and prepare Android SDK
+      - name: Prepare Android SDK
         shell: bash
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
+          set -e
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
 
           if [ -z "$SDKMANAGER" ]; then
             echo "ERROR: sdkmanager not found"
-            find "$ANDROID_HOME" -maxdepth 5 -type f -name sdkmanager
             exit 1
           fi
 
-          echo "Using $SDKMANAGER"
+          echo "Using SDK manager: $SDKMANAGER"
+
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses
+          SDK_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+
+          if [ "$SDK_STATUS" -ne 0 ]; then
+            echo "ERROR: Android SDK license acceptance failed"
+            exit "$SDK_STATUS"
+          fi
+
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Extract Stage 8 source
         shell: bash
         run: |
+          set -e
           mkdir -p source
           unzip -q SHADOW-TRADER-1.0-stage8-source.zip -d source
 
           SETTINGS_FILE=$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: Gradle project not found"
+            echo "ERROR: Gradle project not found in archive"
             find source -maxdepth 5 -type f
             exit 1
           fi
@@ -64,8 +74,7 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build Debug APK
-        run: |
-          gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
+        run: gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
 
       - name: Verify APK
         shell: bash
