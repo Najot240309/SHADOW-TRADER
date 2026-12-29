@@ -24,12 +24,15 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Extract Stage 8 source
         shell: bash
         run: |
           set -e
+
           ZIP_FILE=$(find . -type f -name 'SHADOW-TRADER-1.0-stage8-source.zip' -print -quit)
 
           if [ -z "$ZIP_FILE" ]; then
