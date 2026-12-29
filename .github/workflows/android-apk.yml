@@ -1,4 +1,4 @@
-name: SHADOW TRADER Android APK
+name: Build SHADOW TRADER APK
 
 on:
   workflow_dispatch:
@@ -23,75 +23,84 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Prepare Android SDK
-        shell: bash
-        run: |
-          set -e
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
-            exit 1
-          fi
-
-          echo "Using SDK manager: $SDKMANAGER"
-
-          set +o pipefail
-          yes | "$SDKMANAGER" --licenses
-          SDK_STATUS=${PIPESTATUS[1]}
-          set -o pipefail
-
-          if [ "$SDK_STATUS" -ne 0 ]; then
-            echo "ERROR: Android SDK license acceptance failed"
-            exit "$SDK_STATUS"
-          fi
-
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Extract Stage 8 source
         shell: bash
         run: |
           set -e
-          mkdir -p source
-          unzip -q SHADOW-TRADER-1.0-stage8-source.zip -d source
+          ZIP_FILE=$(find . -type f -name 'SHADOW-TRADER-1.0-stage8-source.zip' -print -quit)
 
-          SETTINGS_FILE=$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
-
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: Gradle project not found in archive"
-            find source -maxdepth 5 -type f
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Source ZIP not found."
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          mkdir -p build-source
+          unzip -q "$ZIP_FILE" -d build-source
+
+          PROJECT_DIR=$(find build-source -type f -name 'settings.gradle*' -printf '%h\n' | head -n 1)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            PROJECT_DIR=$(find build-source -type f -name 'gradlew' -printf '%h\n' | head -n 1)
+          fi
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: Android project directory not found."
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Project directory: $PROJECT_DIR"
 
-      - name: Setup Gradle 8.9
+          OVERLAY_FILE=$(find "$PROJECT_DIR" -type f -name 'OverlayService.kt' -print -quit)
+
+          if [ -n "$OVERLAY_FILE" ]; then
+            echo "Checking OverlayService.kt"
+            grep -n -E 'import .*Color|Color\.BLACK|Color\.Black' "$OVERLAY_FILE" || true
+
+            if grep -q '^import androidx\.compose\.ui\.graphics\.Color$' "$OVERLAY_FILE"; then
+              sed -i 's/Color\.BLACK/Color.Black/g' "$OVERLAY_FILE"
+              echo "Applied Compose Color.Black fix."
+            fi
+          else
+            echo "WARNING: OverlayService.kt not found."
+          fi
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Build Debug APK
-        run: gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
+        shell: bash
+        run: |
+          set -e
+          cd "$PROJECT_DIR"
+
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Verify APK
         shell: bash
         run: |
-          APK=$(find "$PROJECT_DIR" -type f -path "*/build/outputs/apk/*/*.apk" -print -quit)
+          APK=$(find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/*/*.apk' -print -quit)
 
           if [ -z "$APK" ]; then
-            echo "ERROR: APK was not generated"
+            echo "ERROR: APK was not generated."
             exit 1
           fi
 
           echo "APK generated: $APK"
-          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SHADOW-TRADER-APK
-          path: '**/build/outputs/apk/**/*.apk'
+          path: ${{ env.PROJECT_DIR }}/**/build/outputs/apk/**/*.apk
           if-no-files-found: error
-          retention-days: 14
