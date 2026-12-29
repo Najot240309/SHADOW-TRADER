@@ -63,6 +63,10 @@ jobs:
             echo "Checking OverlayService.kt"
             grep -n -E 'import .*Color|Color\.BLACK|Color\.Black' "$OVERLAY_FILE" || true
 
+            echo "---- OverlayService.kt lines 60-78 ----"
+            nl -ba "$OVERLAY_FILE" | sed -n '60,78p'
+            echo "----------------------------------------"
+
             if grep -q '^import androidx\.compose\.ui\.graphics\.Color$' "$OVERLAY_FILE"; then
               sed -i 's/Color\.BLACK/Color.Black/g' "$OVERLAY_FILE"
               echo "Applied Compose Color.Black fix."
